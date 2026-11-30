@@ -1,0 +1,117 @@
+OTIMIZACOES DA VERSAO SEQUENCIAL (inversao por Cholesky, matrizes 16x16)
+=========================================================================
+
+Ponto de partida: traducao para C da arquitetura do hardware do TCC
+(~/GitHub/TCC/hardware/cholesky_hardware), em 6 etapas:
+    LU (Doolittle) -> D = diag(U) -> S = sqrt(D) -> G = L*S
+    -> G^-1 (substituicao direta) -> A^-1 = (G^-1)^H * G^-1
+
+Versao atual, em 3 etapas (cholesky.c):
+    1. cholesky_factor       A -> G, com A = G * G^H
+    2. forward_substitution  G -> G^-1, no mesmo buffer
+    3. hermitian_inverse     A^-1 = (G^-1)^H * G^-1, so metade
+
+
+Funcoes: o que saiu, o que ficou
+--------------------------------
+  antes                     agora
+  LU_decomposition          retirada  (substituida por cholesky_factor)
+  D_extraction              retirada  (nao existe mais a matriz D)
+  D_square_root             retirada  (a raiz e tirada em cholesky_factor)
+  G_decomposition           retirada  (G sai direto de cholesky_factor)
+  (nova)                    cholesky_factor: faz em uma passada o que as
+                            quatro acima faziam juntas
+  forward_substitution      mantida e simplificada: sem divisoes complexas,
+                            G^-1 sobrescreve G no mesmo buffer
+  inversion                 renomeada para hermitian_inverse e simplificada:
+                            calcula so a metade superior
+  cholesky_decomposition    renomeada para cholesky_inverse: so encadeia as
+                            3 etapas, nao devolve mais os intermediarios
+
+As quatro primeiras nao tinham como continuar: o Cholesky direto nao passa
+por L, U, D e S, e essas matrizes intermediarias eram o trabalho redundante.
+A versao antiga continua em ~/GitHub/TCC/hardware/cholesky_hardware.
+
+
+1. Cholesky direto no lugar de LU + D + S + G
+---------------------------------------------
+A LU calcula U inteira, mas para A hermitiana U = D * L^H: metade do
+trabalho era redundante. Depois ainda eram precisas tres passadas (extrair
+D, tirar a raiz, escalar L). O Cholesky por colunas calcula G direto:
+    G[j][j] = sqrt(A[j][j] - soma_{k<j} |G[j][k]|^2)
+    G[i][j] = (A[i][j] - soma_{k<j} G[i][k] * conj(G[j][k])) / G[j][j]
+So o triangulo inferior de A e lido.
+    LU:       1.360 mult-somas complexas + 120 divisoes complexas
+    Cholesky:   560 mult-somas complexas + 120 |z|^2 (real) + 16 raizes
+    G = L*S:    136 mult. complexas  ->  eliminado
+
+2. Fim da coluna que sempre dava zero
+-------------------------------------
+Na LU, o laco de atualizacao comecava em k = column e recalculava
+U[line][column], que e sempre ~0 (aparecia como residuo de 2e-16 no
+relatorio). Some junto com a LU.
+
+3. Divisoes complexas trocadas por multiplicacoes por inversos reais
+---------------------------------------------------------------------
+A diagonal de G e real e positiva, mas o codigo usava a divisao complexa
+geral (x * conj(y) / |y|^2: ~6 multiplicacoes + 2 divisoes) 256 vezes por
+matriz (120 na LU, 136 na substituicao direta). Agora cada 1/G[j][j] e
+calculado uma vez (16 divisoes reais), guardado em inv_diag e usado como
+multiplicacao de um complexo por um real (cplx_scale, 2 multiplicacoes).
+cplx_div deixou de ser usada e saiu de complexo.h.
+
+4. Inversa: so metade, a outra e o conjugado
+--------------------------------------------
+A^-1 tambem e hermitiana. Agora so i <= j e calculado e
+inverse[j][i] = conj(inverse[i][j]). A diagonal e real (soma de |Y[k][i]|^2).
+    Antes:  1.496 mult-somas complexas
+    Agora:    680 mult-somas complexas + 136 |z|^2 (real)
+Bonus: a saida e exatamente hermitiana (antes diferia no ultimo bit).
+
+5. Um buffer de trabalho em vez de seis
+---------------------------------------
+Antes: L, U, D (16x16 para guardar so a diagonal), S, G e G_inv, varias
+zeradas por inteiro a cada matriz. Agora: W (n x n) e inv_diag (n). G^-1
+sobrescreve G em W (ver comentario de forward_substitution sobre por que a
+ordem dos lacos permite isso). So o triangulo inferior de W e usado, entao
+nada precisa ser zerado. Menos memoria tocada por matriz: tudo cabe com
+folga no cache L1.
+
+
+Contagem por matriz 16x16
+-------------------------
+                                  antes        agora
+  mult-somas complexas            3.672        1.920
+  |z|^2 (real)                        0          256
+  divisoes complexas                256            0
+  divisoes reais                      0           16
+  raizes                             16           16
+  buffers intermediarios              6            2
+
+
+Tempo medido (mesma maquina, gcc -O2, mediana de 5 execucoes)
+--------------------------------------------------------------
+  conjunto      matrizes    antes (s)   agora (s)   ganho
+  small            1.000      0,0130      0,0043     ~3,0x  (*)
+  medium          10.000      0,0880      0,0515      1,71x
+  large          100.000      0,7617      0,4354      1,75x
+  extralarge     500.000      3,8169      2,1413      1,78x
+
+  (*) o small dura poucos milissegundos e varia muito entre execucoes;
+      os conjuntos maiores sao a medida confiavel.
+
+
+Correcao
+--------
+  max |A*A^-1 - I| em todos os conjuntos: ~2e-15 (antes tambem ~2e-15)
+  small: max |inversa - numpy.linalg.inv| = 2,2e-15
+         max |inversa nova - inversa antiga| = 2,2e-15
+
+
+O que NAO foi mudado (de proposito)
+-----------------------------------
+- Flags do compilador (continua -O2) e nenhuma vetorizacao manual: a
+  comparacao com a GPU deve medir o algoritmo, nao ajustes de compilador.
+- Continua uma matriz por vez, sem paralelismo: e a linha de base.
+- O algoritmo destas 3 etapas e o que a versao GPU deve implementar, para a
+  comparacao ser justa.
