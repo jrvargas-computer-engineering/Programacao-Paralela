@@ -76,7 +76,7 @@ def tabela_resumo(seq, gpu):
         "",
         sep, lin(cab), sep, *[lin(l) for l in linhas], sep, "",
         "speedup total  = sequencial / CUDA com as copias de ida e volta",
-        "speedup kernel = sequencial / so o kernel da GPU",
+        "speedup kernel = sequencial / so os kernels da GPU (transposicoes + inversao)",
         "'-' = sem resultado (veja as combinacoes que falharam)",
         "",
     ])

@@ -58,7 +58,7 @@ int main(int argc, char **argv) {
 
     double t0 = agora();
     for (long long b = 0; b < count; b++) {
-        int pivo = cholesky_inverse(n, &A[b * nn], &inverse[b * nn], W, inv_diag);
+        int pivo = cholesky_inverse(n, &A[b * nn], &inverse[b * nn], 1, W, inv_diag, 1);
         if (pivo >= 0) {
             log_erro("matriz %lld: pivo %d <= 0, A nao e hermitiana definida "
                      "positiva", b, pivo);

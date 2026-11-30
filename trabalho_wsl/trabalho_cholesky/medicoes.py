@@ -50,7 +50,7 @@ def ram_disponivel():
 
 
 def gb(b):
-    return f"{b / 1e9:.1f} GB"
+    return f"{b / 1e9:.2f} GB"
 
 
 def motivo_para_pular(m, n, info_gpu, ram, disco):

@@ -1,11 +1,12 @@
 /* Inversao de um lote de matrizes hermitianas definidas positivas por
- * Cholesky, versao CUDA 1: uma thread por matriz.
+ * Cholesky, versao CUDA 2: uma thread por matriz, com as matrizes intercaladas
+ * na memoria da GPU para que as leituras de um warp sejam coalescidas.
  *
  * Uso: ./cholesky_cuda <entrada.bin> <resultados.csv> [saida.bin]
  *   entrada.bin:    lote gerado por ../cholesky_sequencial/gerar_matrizes
  *   resultados.csv: acrescenta uma linha
  *                   versao,n,matrizes,tempo_s,tempo_h2d_s,tempo_kernel_s,
- *                   tempo_d2h_s,erro_max
+ *                   tempo_d2h_s,tempo_transposicao_s,erro_max
  *                   (o cabecalho e escrito se o arquivo estiver vazio)
  *   saida.bin:      opcional, grava as inversas no mesmo formato da entrada
  *
@@ -13,8 +14,13 @@
  * tambem para a GPU pela marca HD (__host__ __device__). Cada thread inverte
  * matrizes inteiras, percorrendo o lote com um grid-stride loop.
  *
+ * O arquivo guarda cada matriz contigua. Na GPU o lote e transposto para que o
+ * elemento (i, j) de todas as matrizes fique em posicoes vizinhas: threads
+ * vizinhas, que tratam matrizes vizinhas, leem enderecos vizinhos.
+ *
  * Nada e impresso na tela; erros vao para logs/erro_<data>_<hora>.log.
- * tempo_s = copia para a GPU + kernel + copia de volta (eventos CUDA). */
+ * tempo_s = copia para a GPU + kernels (transposicoes e inversao) + copia de
+ * volta (eventos CUDA). */
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -23,10 +29,15 @@
 #include "cholesky.c"
 #include "lote.h"
 
-#define VERSAO "cuda_v1"
+#define VERSAO "cuda_v2"
 
 /* Threads por bloco: multiplo de 32 (tamanho do warp) */
 #define THREADS_POR_BLOCO 256
+
+/* Transposicao em ladrilhos de LADO x LADO elementos, com blocos de LADO x
+ * LINHAS_LADRILHO threads */
+#define LADO 32
+#define LINHAS_LADRILHO 8
 
 #define CUDA_CHECK(chamada)                                                  \
     do {                                                                     \
@@ -49,17 +60,50 @@ typedef struct {
 } memoria_gpu;
 
 typedef struct {
-    double h2d, kernel, d2h;
+    double h2d, kernel, d2h, transposicao;
 } tempos_gpu;
 
 /* ---------------------------------------------------------------------------
- * Kernel
+ * Kernels
  * ------------------------------------------------------------------------- */
 
+/* saida = entrada transposta; entrada tem linhas x colunas elementos. Cada
+ * bloco copia um ladrilho LADO x LADO para a memoria compartilhada lendo linhas
+ * da entrada e o escreve lendo colunas do ladrilho: as leituras e as escritas na
+ * memoria global sao em enderecos vizinhos. A coluna extra do ladrilho evita
+ * que as threads de um warp caiam no mesmo banco da memoria compartilhada.
+ * Os ladrilhos sao percorridos em grid-stride, entao qualquer grade serve. */
+__global__ void transpoe(const cplx *entrada, cplx *saida, size_t linhas, size_t colunas) {
+    __shared__ cplx ladrilho[LADO][LADO + 1];
+    const size_t ladrilhos_x = (colunas + LADO - 1) / LADO;
+    const size_t ladrilhos_y = (linhas + LADO - 1) / LADO;
+
+    for (size_t ly = blockIdx.y; ly < ladrilhos_y; ly += gridDim.y) {
+        for (size_t lx = blockIdx.x; lx < ladrilhos_x; lx += gridDim.x) {
+            size_t col = lx * LADO + threadIdx.x;
+            for (int k = threadIdx.y; k < LADO; k += LINHAS_LADRILHO) {
+                size_t lin = ly * LADO + k;
+                if (lin < linhas && col < colunas)
+                    ladrilho[k][threadIdx.x] = entrada[lin * colunas + col];
+            }
+            __syncthreads();
+
+            size_t lin_saida = lx * LADO;
+            size_t col_saida = ly * LADO + threadIdx.x;
+            for (int k = threadIdx.y; k < LADO; k += LINHAS_LADRILHO) {
+                if (lin_saida + k < colunas && col_saida < linhas)
+                    saida[(lin_saida + k) * linhas + col_saida] = ladrilho[threadIdx.x][k];
+            }
+            __syncthreads();
+        }
+    }
+}
+
 /* Cada thread inverte as matrizes m = t, t + passo, t + 2*passo, ... (grid-
- * stride loop), entao qualquer tamanho de grid cobre o lote inteiro. W e
- * inv_diag sao a area de trabalho da thread t (a mesma da versao sequencial),
- * reaproveitada a cada matriz.
+ * stride loop), entao qualquer tamanho de grid cobre o lote inteiro. A e
+ * inversas estao intercaladas: a matriz m comeca em A + m e os elementos dela
+ * estao a count posicoes um do outro. A area de trabalho da thread t (W e
+ * inv_diag) e intercalada do mesmo jeito, com passo igual ao numero de threads.
  *
  * Se uma matriz nao for definida positiva, falha recebe o menor m * n + pivo
  * entre as que falharam (atomicMin: varias threads podem escrever ao mesmo
@@ -68,13 +112,10 @@ __global__ void inverte_lote(int n, long long count, const cplx *A, cplx *invers
                              cplx *W, double *inv_diag, unsigned long long *falha) {
     long long t     = threadIdx.x + (long long)blockIdx.x * blockDim.x;
     long long passo = (long long)gridDim.x * blockDim.x;
-    size_t    nn    = (size_t)n * n;
-
-    cplx   *W_t        = W + t * nn;
-    double *inv_diag_t = inv_diag + t * n;
 
     for (long long m = t; m < count; m += passo) {
-        int pivo = cholesky_inverse(n, A + m * nn, inversas + m * nn, W_t, inv_diag_t);
+        int pivo = cholesky_inverse(n, A + m, inversas + m, (size_t)count,
+                                    W + t, inv_diag + t, (size_t)passo);
         if (pivo >= 0)
             atomicMin(falha, (unsigned long long)m * n + pivo);
     }
@@ -128,40 +169,66 @@ static void libera_gpu(memoria_gpu *g) {
     cudaFree(g->falha);
 }
 
+/* Grade para transpor uma matriz linhas x colunas: um bloco por ladrilho, ate
+ * 65535 blocos em cada direcao (limite de y); o grid-stride do kernel cobre o
+ * resto. */
+static void transpoe_na_gpu(const cplx *entrada, cplx *saida, size_t linhas, size_t colunas) {
+    size_t lx = (colunas + LADO - 1) / LADO;
+    size_t ly = (linhas + LADO - 1) / LADO;
+    lx = lx < 1 ? 1 : (lx > 65535 ? 65535 : lx);
+    ly = ly < 1 ? 1 : (ly > 65535 ? 65535 : ly);
+    dim3 grade((unsigned int)lx, (unsigned int)ly);
+    dim3 bloco(LADO, LINHAS_LADRILHO);
+    transpoe<<<grade, bloco>>>(entrada, saida, linhas, colunas);
+    CUDA_CHECK(cudaGetLastError());
+}
+
 static double segundos(cudaEvent_t inicio, cudaEvent_t fim) {
     float ms = 0.0f;
     CUDA_CHECK(cudaEventElapsedTime(&ms, inicio, fim));
     return ms * 1e-3;
 }
 
-/* Copia o lote para a GPU, inverte e copia as inversas de volta, medindo cada
- * parte com eventos */
+/* Copia o lote para a GPU, intercala, inverte, volta ao formato do arquivo e
+ * copia as inversas de volta, medindo cada parte com eventos. Usa so os dois
+ * buffers do lote: a entrada chega em g->inversas, e intercalada em g->A, as
+ * inversas vao para g->inversas e voltam ao formato normal em g->A. */
 static tempos_gpu inverte_na_gpu(const memoria_gpu *g, int n, long long count,
                                  long long blocos, const cplx *A, cplx *inversas) {
-    const size_t bytes_lote = (size_t)count * n * n * sizeof(cplx);
+    const size_t nn = (size_t)n * n;
+    const size_t bytes_lote = (size_t)count * nn * sizeof(cplx);
 
-    /* Lancamento vazio (count = 0): carrega o kernel na GPU antes da medida */
+    /* Lancamentos vazios: carregam os kernels na GPU antes da medida */
+    transpoe_na_gpu(g->A, g->inversas, 0, 0);
     inverte_lote<<<1, 1>>>(n, 0, g->A, g->inversas, g->W, g->inv_diag, g->falha);
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaDeviceSynchronize());
 
-    cudaEvent_t ev[4];
-    for (int i = 0; i < 4; i++) CUDA_CHECK(cudaEventCreate(&ev[i]));
+    cudaEvent_t ev[6];
+    for (int i = 0; i < 6; i++) CUDA_CHECK(cudaEventCreate(&ev[i]));
 
     CUDA_CHECK(cudaEventRecord(ev[0]));
-    CUDA_CHECK(cudaMemcpy(g->A, A, bytes_lote, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(g->inversas, A, bytes_lote, cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaEventRecord(ev[1]));
+    transpoe_na_gpu(g->inversas, g->A, (size_t)count, nn);
+    CUDA_CHECK(cudaEventRecord(ev[2]));
     inverte_lote<<<(unsigned int)blocos, THREADS_POR_BLOCO>>>(n, count, g->A, g->inversas,
                                                              g->W, g->inv_diag, g->falha);
     CUDA_CHECK(cudaGetLastError());
-    CUDA_CHECK(cudaEventRecord(ev[2]));
-    CUDA_CHECK(cudaMemcpy(inversas, g->inversas, bytes_lote, cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaEventRecord(ev[3]));
-    CUDA_CHECK(cudaEventSynchronize(ev[3]));
-    CUDA_CHECK(cudaDeviceSynchronize());     /* erro durante a execucao do kernel */
+    transpoe_na_gpu(g->inversas, g->A, nn, (size_t)count);
+    CUDA_CHECK(cudaEventRecord(ev[4]));
+    CUDA_CHECK(cudaMemcpy(inversas, g->A, bytes_lote, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaEventRecord(ev[5]));
+    CUDA_CHECK(cudaEventSynchronize(ev[5]));
+    CUDA_CHECK(cudaDeviceSynchronize());     /* erro durante a execucao dos kernels */
 
-    tempos_gpu t = {segundos(ev[0], ev[1]), segundos(ev[1], ev[2]), segundos(ev[2], ev[3])};
-    for (int i = 0; i < 4; i++) cudaEventDestroy(ev[i]);
+    tempos_gpu t;
+    t.h2d          = segundos(ev[0], ev[1]);
+    t.kernel       = segundos(ev[1], ev[4]);
+    t.d2h          = segundos(ev[4], ev[5]);
+    t.transposicao = segundos(ev[1], ev[2]) + segundos(ev[3], ev[4]);
+    for (int i = 0; i < 6; i++) cudaEventDestroy(ev[i]);
     return t;
 }
 
@@ -216,9 +283,11 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!append_result(argv[2],
-                       "versao,n,matrizes,tempo_s,tempo_h2d_s,tempo_kernel_s,tempo_d2h_s,erro_max",
-                       "%s,%d,%lld,%.6f,%.6f,%.6f,%.6f,%.4e", VERSAO, n, count,
-                       t.h2d + t.kernel + t.d2h, t.h2d, t.kernel, t.d2h, erro_max)) {
+                       "versao,n,matrizes,tempo_s,tempo_h2d_s,tempo_kernel_s,tempo_d2h_s,"
+                       "tempo_transposicao_s,erro_max",
+                       "%s,%d,%lld,%.6f,%.6f,%.6f,%.6f,%.6f,%.4e", VERSAO, n, count,
+                       t.h2d + t.kernel + t.d2h, t.h2d, t.kernel, t.d2h, t.transposicao,
+                       erro_max)) {
         return 1;
     }
 

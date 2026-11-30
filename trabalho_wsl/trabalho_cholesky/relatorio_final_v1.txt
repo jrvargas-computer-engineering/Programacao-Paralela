@@ -1,0 +1,982 @@
+RELATORIO FINAL: inversao em lote por Cholesky, sequencial x CUDA
+Gerado em 2026-11-30 17:59:26
+
+==============================================================================
+AMBIENTE
+==============================================================================
+Maquina : Brunno
+Kernel  : 6.18.58.1-microsoft-standard-WSL2
+CPU     : CPU(s): 16
+CPU     : Model name: 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz
+RAM     : Mem: 7.6Gi 385Mi 6.6Gi 4.0Mi 677Mi 7.1Gi
+GPU     : NVIDIA GeForce RTX 3050 Laptop GPU, 621.40, 4096 MiB
+gcc     : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+nvcc:   /usr/bin/nvcc (CUDA 11)
+gcc:    11 (maximo aceito por este nvcc: 11)
+host:   gcc do sistema
+SMs:    37 50 60 70 75 80 86
+flags:  -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+GPU 0: NVIDIA GeForce RTX 3050 Laptop GPU (sm_86)
+  SMs: 16, threads residentes por SM: 1536, warp: 32
+  memoria global: 4.3 GB, shared por bloco: 48 KB
+  managedMemory=1 concurrentManagedAccess=0
+  dados: sms=16 threads_sm=1536 memoria=4294443008
+
+==============================================================================
+VERIFICACAO (mesmo lote nas duas versoes)
+==============================================================================
+Gerando 10000 matrizes 16x16 (41 MB) em dados/medium_n16.bin
+max |seq - cuda| = 2.4425e-15
+OK: as duas versoes dao a mesma inversa
+
+==============================================================================
+RESUMO
+==============================================================================
+Resumo: mediana das rodadas de cada configuracao (teste mais recente)
+
++----+----------+---------------------+----------------+----------+------------+----------+---------------+----------------+
+|  n | matrizes |             seq (s) | cuda total (s) |  h2d (s) | kernel (s) |  d2h (s) | speedup total | speedup kernel |
++----+----------+---------------------+----------------+----------+------------+----------+---------------+----------------+
+|  8 |     1000 |            0.000588 |       0.000599 | 0.000145 |   0.000293 | 0.000150 |          1.0x |           2.0x |
+|  8 |    10000 |            0.005681 |       0.004276 | 0.000910 |   0.002467 | 0.000887 |          1.3x |           2.3x |
+|  8 |   100000 |            0.057537 |       0.047405 | 0.008267 |   0.031056 | 0.008114 |          1.2x |           1.9x |
+|  8 |   500000 |            0.351007 |       0.243463 | 0.040539 |   0.162848 | 0.039596 |          1.4x |           2.2x |
+| 16 |     1000 |            0.003683 |       0.002318 | 0.000403 |   0.001463 | 0.000432 |          1.6x |           2.5x |
+| 16 |    10000 |            0.042545 |       0.026456 | 0.003361 |   0.019786 | 0.003321 |          1.6x |           2.2x |
+| 16 |   100000 |            0.405680 |       0.336545 | 0.033294 |   0.270801 | 0.032715 |          1.2x |           1.5x |
+| 16 |   500000 | nao cabe na memoria |                |          |            |          |               |                |
+| 32 |     1000 |            0.024365 |       0.015926 | 0.001398 |   0.013120 | 0.001415 |          1.5x |           1.9x |
+| 32 |    10000 |            0.244117 |       0.182283 | 0.013065 |   0.156502 | 0.012751 |          1.3x |           1.6x |
+| 32 |   100000 | nao cabe na memoria |                |          |            |          |               |                |
+| 32 |   500000 | nao cabe na memoria |                |          |            |          |               |                |
+| 64 |     1000 |            0.201479 |       0.104840 | 0.005265 |   0.094323 | 0.005266 |          1.9x |           2.1x |
+| 64 |    10000 |            1.909502 |       1.436423 | 0.054435 |   1.328945 | 0.053043 |          1.3x |           1.4x |
+| 64 |   100000 | nao cabe na memoria |                |          |            |          |               |                |
+| 64 |   500000 | nao cabe na memoria |                |          |            |          |               |                |
++----+----------+---------------------+----------------+----------+------------+----------+---------------+----------------+
+
+speedup total  = sequencial / CUDA com as copias de ida e volta
+speedup kernel = sequencial / so o kernel da GPU
+'-' = sem resultado (veja as combinacoes que falharam)
+
+==============================================================================
+COMBINACOES PULADAS OU QUE FALHARAM
+==============================================================================
+pulada: 500000 matrizes, n = 16: nao cabe na GPU: precisa 4.2 GB, limite 3.7 GB (85% de 4.3 GB)
+pulada: 100000 matrizes, n = 32: nao cabe na GPU: precisa 3.7 GB, limite 3.7 GB (85% de 4.3 GB)
+pulada: 500000 matrizes, n = 32: nao cabe na GPU: precisa 16.8 GB, limite 3.7 GB (85% de 4.3 GB)
+pulada: 100000 matrizes, n = 64: nao cabe na GPU: precisa 14.7 GB, limite 3.7 GB (85% de 4.3 GB)
+pulada: 500000 matrizes, n = 64: nao cabe na GPU: precisa 67.2 GB, limite 3.7 GB (85% de 4.3 GB)
+
+==============================================================================
+DETALHES DE CADA TESTE
+==============================================================================
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n8_m1000_2026-11-30_17-56-36.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:56:36
+Versao     : sequencial
+n          : 8
+Matrizes   : 1000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 1.3638e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.15 0.03 0.01 (antes)  0.15 0.03 0.01 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+AVISO: mediana de 0.588 ms, abaixo de 10 ms; use mais matrizes para uma medida confiavel.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.000588 |           0.588 | 1.3638e-15 |
+|             2 |  0.000584 |           0.584 | 1.3638e-15 |
+|             3 |  0.000593 |           0.593 | 1.3638e-15 |
+|             4 |  0.000600 |           0.600 | 1.3638e-15 |
+|             5 |  0.000586 |           0.586 | 1.3638e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.000590 |           0.590 |            |
+|       Mediana |  0.000588 |           0.588 |            |
+|        Minimo |  0.000584 |           0.584 |            |
+|        Maximo |  0.000600 |           0.600 |            |
+| Desvio padrao |  0.000006 |           0.006 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n8_m10000_2026-11-30_17-56-38.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:56:38
+Versao     : sequencial
+n          : 8
+Matrizes   : 10000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 2.2204e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.15 0.03 0.01 (antes)  0.15 0.03 0.01 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+AVISO: mediana de 5.681 ms, abaixo de 10 ms; use mais matrizes para uma medida confiavel.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.005727 |           0.573 | 2.2204e-15 |
+|             2 |  0.005737 |           0.574 | 2.2204e-15 |
+|             3 |  0.005681 |           0.568 | 2.2204e-15 |
+|             4 |  0.005462 |           0.546 | 2.2204e-15 |
+|             5 |  0.005392 |           0.539 | 2.2204e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.005600 |           0.560 |            |
+|       Mediana |  0.005681 |           0.568 |            |
+|        Minimo |  0.005392 |           0.539 |            |
+|        Maximo |  0.005737 |           0.574 |            |
+| Desvio padrao |  0.000161 |           0.016 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n8_m100000_2026-11-30_17-56-39.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:56:39
+Versao     : sequencial
+n          : 8
+Matrizes   : 100000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 2.2204e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.22 0.05 0.02 (antes)  0.22 0.05 0.02 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.057537 |           0.575 | 2.2204e-15 |
+|             2 |  0.061166 |           0.612 | 2.2204e-15 |
+|             3 |  0.057498 |           0.575 | 2.2204e-15 |
+|             4 |  0.063963 |           0.640 | 2.2204e-15 |
+|             5 |  0.057350 |           0.574 | 2.2204e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.059503 |           0.595 |            |
+|       Mediana |  0.057537 |           0.575 |            |
+|        Minimo |  0.057350 |           0.574 |            |
+|        Maximo |  0.063963 |           0.640 |            |
+| Desvio padrao |  0.002966 |           0.030 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n8_m500000_2026-11-30_17-56-45.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:56:45
+Versao     : sequencial
+n          : 8
+Matrizes   : 500000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 2.2204e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.28 0.07 0.02 (antes)  0.34 0.08 0.03 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.388785 |           0.778 | 2.2204e-15 |
+|             2 |  0.351007 |           0.702 | 2.2204e-15 |
+|             3 |  0.288314 |           0.577 | 2.2204e-15 |
+|             4 |  0.293799 |           0.588 | 2.2204e-15 |
+|             5 |  0.381584 |           0.763 | 2.2204e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.340698 |           0.681 |            |
+|       Mediana |  0.351007 |           0.702 |            |
+|        Minimo |  0.288314 |           0.577 |            |
+|        Maximo |  0.388785 |           0.778 |            |
+| Desvio padrao |  0.047523 |           0.095 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n16_m1000_2026-11-30_17-57-06.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:06
+Versao     : sequencial
+n          : 16
+Matrizes   : 1000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 1.5547e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.56 0.14 0.05 (antes)  0.56 0.14 0.05 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+AVISO: mediana de 3.683 ms, abaixo de 10 ms; use mais matrizes para uma medida confiavel.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.003501 |           3.501 | 1.5547e-15 |
+|             2 |  0.003632 |           3.632 | 1.5547e-15 |
+|             3 |  0.003767 |           3.767 | 1.5547e-15 |
+|             4 |  0.003683 |           3.683 | 1.5547e-15 |
+|             5 |  0.003707 |           3.707 | 1.5547e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.003658 |           3.658 |            |
+|       Mediana |  0.003683 |           3.683 |            |
+|        Minimo |  0.003501 |           3.501 |            |
+|        Maximo |  0.003767 |           3.767 |            |
+| Desvio padrao |  0.000100 |           0.100 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n16_m10000_2026-11-30_17-57-08.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:08
+Versao     : sequencial
+n          : 16
+Matrizes   : 10000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 1.7767e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.56 0.14 0.05 (antes)  0.56 0.14 0.05 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.050979 |           5.098 | 1.7767e-15 |
+|             2 |  0.044478 |           4.448 | 1.7767e-15 |
+|             3 |  0.042226 |           4.223 | 1.7767e-15 |
+|             4 |  0.038238 |           3.824 | 1.7767e-15 |
+|             5 |  0.042545 |           4.254 | 1.7767e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.043693 |           4.369 |            |
+|       Mediana |  0.042545 |           4.254 |            |
+|        Minimo |  0.038238 |           3.824 |            |
+|        Maximo |  0.050979 |           5.098 |            |
+| Desvio padrao |  0.004662 |           0.466 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n16_m100000_2026-11-30_17-57-13.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:13
+Versao     : sequencial
+n          : 16
+Matrizes   : 100000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 2.2205e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.59 0.16 0.05 (antes)  0.65 0.19 0.06 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.365458 |           3.655 | 2.2205e-15 |
+|             2 |  0.389738 |           3.897 | 2.2205e-15 |
+|             3 |  0.472179 |           4.722 | 2.2205e-15 |
+|             4 |  0.405680 |           4.057 | 2.2205e-15 |
+|             5 |  0.412186 |           4.122 | 2.2205e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.409048 |           4.090 |            |
+|       Mediana |  0.405680 |           4.057 |            |
+|        Minimo |  0.365458 |           3.655 |            |
+|        Maximo |  0.472179 |           4.722 |            |
+| Desvio padrao |  0.039622 |           0.396 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n32_m1000_2026-11-30_17-57-36.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:36
+Versao     : sequencial
+n          : 32
+Matrizes   : 1000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 2.3317e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.73 0.23 0.08 (antes)  0.73 0.23 0.08 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.024251 |          24.251 | 2.3317e-15 |
+|             2 |  0.025270 |          25.270 | 2.3317e-15 |
+|             3 |  0.024876 |          24.876 | 2.3317e-15 |
+|             4 |  0.024325 |          24.325 | 2.3317e-15 |
+|             5 |  0.024365 |          24.365 | 2.3317e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.024617 |          24.617 |            |
+|       Mediana |  0.024365 |          24.365 |            |
+|        Minimo |  0.024251 |          24.251 |            |
+|        Maximo |  0.025270 |          25.270 |            |
+| Desvio padrao |  0.000441 |           0.441 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n32_m10000_2026-11-30_17-57-39.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:39
+Versao     : sequencial
+n          : 32
+Matrizes   : 10000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 2.6647e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.73 0.23 0.08 (antes)  0.75 0.24 0.09 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.318556 |          31.856 | 2.6647e-15 |
+|             2 |  0.230701 |          23.070 | 2.6647e-15 |
+|             3 |  0.252326 |          25.233 | 2.6647e-15 |
+|             4 |  0.244117 |          24.412 | 2.6647e-15 |
+|             5 |  0.226964 |          22.696 | 2.6647e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.254533 |          25.453 |            |
+|       Mediana |  0.244117 |          24.412 |            |
+|        Minimo |  0.226964 |          22.696 |            |
+|        Maximo |  0.318556 |          31.856 |            |
+| Desvio padrao |  0.037217 |           3.722 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n64_m1000_2026-11-30_17-57-54.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:54
+Versao     : sequencial
+n          : 64
+Matrizes   : 1000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 3.4419e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.79 0.27 0.10 (antes)  0.81 0.28 0.10 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  0.218690 |         218.690 | 3.4419e-15 |
+|             2 |  0.201479 |         201.479 | 3.4419e-15 |
+|             3 |  0.201538 |         201.538 | 3.4419e-15 |
+|             4 |  0.159433 |         159.433 | 3.4419e-15 |
+|             5 |  0.197645 |         197.645 | 3.4419e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  0.195757 |         195.757 |            |
+|       Mediana |  0.201479 |         201.479 |            |
+|        Minimo |  0.159433 |         159.433 |            |
+|        Maximo |  0.218690 |         218.690 |            |
+| Desvio padrao |  0.021881 |          21.881 |            |
++---------------+-----------+-----------------+------------+
+
+--- SEQUENCIAL: cholesky_sequencial/resultados/teste_n64_m10000_2026-11-30_17-58-04.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:58:04
+Versao     : sequencial
+n          : 64
+Matrizes   : 10000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 3.5530e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.82 0.29 0.11 (antes)  0.91 0.38 0.15 (depois)  [media de 1, 5 e 15 min]
+Compilacao : gcc -std=c99 -O2 -Wall -Wextra
+Compilador : gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) |   erro_max |
++---------------+-----------+-----------------+------------+
+|             1 |  1.956930 |         195.693 | 3.5530e-15 |
+|             2 |  1.909502 |         190.950 | 3.5530e-15 |
+|             3 |  2.041183 |         204.118 | 3.5530e-15 |
+|             4 |  1.774903 |         177.490 | 3.5530e-15 |
+|             5 |  1.786837 |         178.684 | 3.5530e-15 |
++---------------+-----------+-----------------+------------+
+|         Media |  1.893871 |         189.387 |            |
+|       Mediana |  1.909502 |         190.950 |            |
+|        Minimo |  1.774903 |         177.490 |            |
+|        Maximo |  2.041183 |         204.118 |            |
+| Desvio padrao |  0.113502 |          11.350 |            |
++---------------+-----------+-----------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n8_m1000_2026-11-30_17-56-37.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:56:37
+Versao     : cuda_v1
+n          : 8
+Matrizes   : 1000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 1.3329e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.15 0.03 0.01 (antes)  0.15 0.03 0.01 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+AVISO: mediana de 0.599 ms, abaixo de 10 ms; use mais matrizes para uma medida confiavel.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.000599 |           0.599 |    0.000138 |       0.000310 |    0.000150 | 1.3329e-15 |
+|             2 |  0.000562 |           0.562 |    0.000140 |       0.000290 |    0.000132 | 1.3329e-15 |
+|             3 |  0.000587 |           0.587 |    0.000145 |       0.000294 |    0.000148 | 1.3329e-15 |
+|             4 |  0.000614 |           0.614 |    0.000156 |       0.000293 |    0.000165 | 1.3329e-15 |
+|             5 |  0.000618 |           0.618 |    0.000153 |       0.000293 |    0.000173 | 1.3329e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.000596 |           0.596 |    0.000146 |       0.000296 |    0.000154 |            |
+|       Mediana |  0.000599 |           0.599 |    0.000145 |       0.000293 |    0.000150 |            |
+|        Minimo |  0.000562 |           0.562 |    0.000138 |       0.000290 |    0.000132 |            |
+|        Maximo |  0.000618 |           0.618 |    0.000156 |       0.000310 |    0.000173 |            |
+| Desvio padrao |  0.000023 |           0.023 |    0.000008 |       0.000008 |    0.000016 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n8_m10000_2026-11-30_17-56-38.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:56:38
+Versao     : cuda_v1
+n          : 8
+Matrizes   : 10000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 1.5554e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.15 0.03 0.01 (antes)  0.22 0.05 0.02 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+AVISO: mediana de 4.276 ms, abaixo de 10 ms; use mais matrizes para uma medida confiavel.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.004264 |           0.426 |    0.000910 |       0.002468 |    0.000887 | 1.5554e-15 |
+|             2 |  0.004318 |           0.432 |    0.000973 |       0.002467 |    0.000878 | 1.5554e-15 |
+|             3 |  0.004276 |           0.428 |    0.000888 |       0.002472 |    0.000916 | 1.5554e-15 |
+|             4 |  0.004296 |           0.430 |    0.000942 |       0.002455 |    0.000898 | 1.5554e-15 |
+|             5 |  0.004194 |           0.419 |    0.000889 |       0.002442 |    0.000863 | 1.5554e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.004270 |           0.427 |    0.000920 |       0.002461 |    0.000888 |            |
+|       Mediana |  0.004276 |           0.428 |    0.000910 |       0.002467 |    0.000887 |            |
+|        Minimo |  0.004194 |           0.419 |    0.000888 |       0.002442 |    0.000863 |            |
+|        Maximo |  0.004318 |           0.432 |    0.000973 |       0.002472 |    0.000916 |            |
+| Desvio padrao |  0.000047 |           0.005 |    0.000037 |       0.000012 |    0.000020 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n8_m100000_2026-11-30_17-56-41.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:56:41
+Versao     : cuda_v1
+n          : 8
+Matrizes   : 100000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 1.9984e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.22 0.05 0.02 (antes)  0.28 0.07 0.02 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.047299 |           0.473 |    0.008171 |       0.031010 |    0.008119 | 1.9984e-15 |
+|             2 |  0.047327 |           0.473 |    0.008171 |       0.031043 |    0.008113 | 1.9984e-15 |
+|             3 |  0.047657 |           0.477 |    0.008473 |       0.031071 |    0.008114 | 1.9984e-15 |
+|             4 |  0.047405 |           0.474 |    0.008384 |       0.031056 |    0.007965 | 1.9984e-15 |
+|             5 |  0.047448 |           0.474 |    0.008267 |       0.031057 |    0.008123 | 1.9984e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.047427 |           0.474 |    0.008293 |       0.031047 |    0.008087 |            |
+|       Mediana |  0.047405 |           0.474 |    0.008267 |       0.031056 |    0.008114 |            |
+|        Minimo |  0.047299 |           0.473 |    0.008171 |       0.031010 |    0.007965 |            |
+|        Maximo |  0.047657 |           0.477 |    0.008473 |       0.031071 |    0.008123 |            |
+| Desvio padrao |  0.000142 |           0.001 |    0.000133 |       0.000023 |    0.000068 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n8_m500000_2026-11-30_17-56-55.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:56:55
+Versao     : cuda_v1
+n          : 8
+Matrizes   : 500000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 1.9984e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.47 0.11 0.04 (antes)  0.56 0.14 0.05 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.243463 |           0.487 |    0.040539 |       0.162879 |    0.040045 | 1.9984e-15 |
+|             2 |  0.241690 |           0.483 |    0.040405 |       0.162744 |    0.038540 | 1.9984e-15 |
+|             3 |  0.244891 |           0.490 |    0.042447 |       0.162848 |    0.039596 | 1.9984e-15 |
+|             4 |  0.241889 |           0.484 |    0.040427 |       0.162871 |    0.038592 | 1.9984e-15 |
+|             5 |  0.244202 |           0.488 |    0.041446 |       0.162813 |    0.039943 | 1.9984e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.243227 |           0.486 |    0.041053 |       0.162831 |    0.039343 |            |
+|       Mediana |  0.243463 |           0.487 |    0.040539 |       0.162848 |    0.039596 |            |
+|        Minimo |  0.241690 |           0.483 |    0.040405 |       0.162744 |    0.038540 |            |
+|        Maximo |  0.244891 |           0.490 |    0.042447 |       0.162879 |    0.040045 |            |
+| Desvio padrao |  0.001408 |           0.003 |    0.000891 |       0.000055 |    0.000729 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n16_m1000_2026-11-30_17-57-06.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:06
+Versao     : cuda_v1
+n          : 16
+Matrizes   : 1000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 1.5553e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.56 0.14 0.05 (antes)  0.56 0.14 0.05 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+AVISO: mediana de 2.318 ms, abaixo de 10 ms; use mais matrizes para uma medida confiavel.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.002298 |           2.298 |    0.000403 |       0.001463 |    0.000432 | 1.5553e-15 |
+|             2 |  0.002287 |           2.287 |    0.000395 |       0.001440 |    0.000452 | 1.5553e-15 |
+|             3 |  0.002318 |           2.318 |    0.000430 |       0.001460 |    0.000428 | 1.5553e-15 |
+|             4 |  0.002681 |           2.681 |    0.000400 |       0.001825 |    0.000455 | 1.5553e-15 |
+|             5 |  0.002846 |           2.846 |    0.000572 |       0.001847 |    0.000426 | 1.5553e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.002486 |           2.486 |    0.000440 |       0.001607 |    0.000439 |            |
+|       Mediana |  0.002318 |           2.318 |    0.000403 |       0.001463 |    0.000432 |            |
+|        Minimo |  0.002287 |           2.287 |    0.000395 |       0.001440 |    0.000426 |            |
+|        Maximo |  0.002846 |           2.846 |    0.000572 |       0.001847 |    0.000455 |            |
+| Desvio padrao |  0.000260 |           0.260 |    0.000075 |       0.000209 |    0.000014 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n16_m10000_2026-11-30_17-57-10.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:10
+Versao     : cuda_v1
+n          : 16
+Matrizes   : 10000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 1.8884e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.59 0.16 0.05 (antes)  0.59 0.16 0.05 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.026456 |           2.646 |    0.003371 |       0.019734 |    0.003351 | 1.8884e-15 |
+|             2 |  0.026313 |           2.631 |    0.003361 |       0.019761 |    0.003191 | 1.8884e-15 |
+|             3 |  0.026790 |           2.679 |    0.003584 |       0.019824 |    0.003383 | 1.8884e-15 |
+|             4 |  0.026480 |           2.648 |    0.003340 |       0.019820 |    0.003321 | 1.8884e-15 |
+|             5 |  0.026384 |           2.638 |    0.003348 |       0.019786 |    0.003250 | 1.8884e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.026485 |           2.648 |    0.003401 |       0.019785 |    0.003299 |            |
+|       Mediana |  0.026456 |           2.646 |    0.003361 |       0.019786 |    0.003321 |            |
+|        Minimo |  0.026313 |           2.631 |    0.003340 |       0.019734 |    0.003191 |            |
+|        Maximo |  0.026790 |           2.679 |    0.003584 |       0.019824 |    0.003383 |            |
+| Desvio padrao |  0.000183 |           0.018 |    0.000103 |       0.000038 |    0.000078 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n16_m100000_2026-11-30_17-57-24.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:24
+Versao     : cuda_v1
+n          : 16
+Matrizes   : 100000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 2.2205e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.65 0.19 0.06 (antes)  0.73 0.23 0.08 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.336512 |           3.365 |    0.033294 |       0.270761 |    0.032457 | 2.2205e-15 |
+|             2 |  0.337430 |           3.374 |    0.033381 |       0.270802 |    0.033246 | 2.2205e-15 |
+|             3 |  0.336378 |           3.364 |    0.033185 |       0.270801 |    0.032392 | 2.2205e-15 |
+|             4 |  0.336545 |           3.365 |    0.032987 |       0.270842 |    0.032715 | 2.2205e-15 |
+|             5 |  0.337071 |           3.371 |    0.033473 |       0.270574 |    0.033024 | 2.2205e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.336787 |           3.368 |    0.033264 |       0.270756 |    0.032767 |            |
+|       Mediana |  0.336545 |           3.365 |    0.033294 |       0.270801 |    0.032715 |            |
+|        Minimo |  0.336378 |           3.364 |    0.032987 |       0.270574 |    0.032392 |            |
+|        Maximo |  0.337430 |           3.374 |    0.033473 |       0.270842 |    0.033246 |            |
+| Desvio padrao |  0.000446 |           0.004 |    0.000188 |       0.000106 |    0.000366 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n32_m1000_2026-11-30_17-57-37.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:37
+Versao     : cuda_v1
+n          : 32
+Matrizes   : 1000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 2.4425e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.73 0.23 0.08 (antes)  0.73 0.23 0.08 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.016004 |          16.004 |    0.001437 |       0.013128 |    0.001439 | 2.4425e-15 |
+|             2 |  0.015926 |          15.926 |    0.001398 |       0.013114 |    0.001415 | 2.4425e-15 |
+|             3 |  0.015880 |          15.880 |    0.001384 |       0.013120 |    0.001376 | 2.4425e-15 |
+|             4 |  0.015878 |          15.878 |    0.001398 |       0.013111 |    0.001369 | 2.4425e-15 |
+|             5 |  0.015989 |          15.989 |    0.001419 |       0.013128 |    0.001442 | 2.4425e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.015935 |          15.935 |    0.001407 |       0.013120 |    0.001408 |            |
+|       Mediana |  0.015926 |          15.926 |    0.001398 |       0.013120 |    0.001415 |            |
+|        Minimo |  0.015878 |          15.878 |    0.001384 |       0.013111 |    0.001369 |            |
+|        Maximo |  0.016004 |          16.004 |    0.001437 |       0.013128 |    0.001442 |            |
+| Desvio padrao |  0.000059 |           0.059 |    0.000021 |       0.000008 |    0.000034 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n32_m10000_2026-11-30_17-57-46.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:46
+Versao     : cuda_v1
+n          : 32
+Matrizes   : 10000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 2.6654e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.77 0.25 0.09 (antes)  0.79 0.27 0.10 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.182483 |          18.248 |    0.013246 |       0.156553 |    0.012684 | 2.6654e-15 |
+|             2 |  0.182122 |          18.212 |    0.013112 |       0.156393 |    0.012617 | 2.6654e-15 |
+|             3 |  0.182268 |          18.227 |    0.013015 |       0.156502 |    0.012751 | 2.6654e-15 |
+|             4 |  0.182348 |          18.235 |    0.013065 |       0.156511 |    0.012772 | 2.6654e-15 |
+|             5 |  0.182283 |          18.228 |    0.013017 |       0.156410 |    0.012856 | 2.6654e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.182301 |          18.230 |    0.013091 |       0.156474 |    0.012736 |            |
+|       Mediana |  0.182283 |          18.228 |    0.013065 |       0.156502 |    0.012751 |            |
+|        Minimo |  0.182122 |          18.212 |    0.013015 |       0.156393 |    0.012617 |            |
+|        Maximo |  0.182483 |          18.248 |    0.013246 |       0.156553 |    0.012856 |            |
+| Desvio padrao |  0.000131 |           0.013 |    0.000095 |       0.000069 |    0.000091 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n64_m1000_2026-11-30_17-57-58.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:57:58
+Versao     : cuda_v1
+n          : 64
+Matrizes   : 1000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 3.3307e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.81 0.28 0.10 (antes)  0.82 0.29 0.11 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  0.107004 |         107.004 |    0.005235 |       0.096487 |    0.005282 | 3.3307e-15 |
+|             2 |  0.107169 |         107.169 |    0.005268 |       0.096496 |    0.005405 | 3.3307e-15 |
+|             3 |  0.104799 |         104.799 |    0.005417 |       0.094115 |    0.005266 | 3.3307e-15 |
+|             4 |  0.104675 |         104.675 |    0.005265 |       0.094204 |    0.005206 | 3.3307e-15 |
+|             5 |  0.104840 |         104.840 |    0.005255 |       0.094323 |    0.005262 | 3.3307e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  0.105697 |         105.697 |    0.005288 |       0.095125 |    0.005284 |            |
+|       Mediana |  0.104840 |         104.840 |    0.005265 |       0.094323 |    0.005266 |            |
+|        Minimo |  0.104675 |         104.675 |    0.005235 |       0.094115 |    0.005206 |            |
+|        Maximo |  0.107169 |         107.169 |    0.005417 |       0.096496 |    0.005405 |            |
+| Desvio padrao |  0.001271 |           1.271 |    0.000073 |       0.001250 |    0.000073 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
+--- CUDA: cholesky_cuda/resultados/teste_n64_m10000_2026-11-30_17-58-43.txt
+Teste de inversao por Cholesky
+
+Data       : 2026-11-30 17:58:43
+Versao     : cuda_v1
+n          : 64
+Matrizes   : 10000
+Rodadas    : 5 medida(s) + 1 de aquecimento (descartada(s))
+erro_max   : 3.5528e-15  (max |A*A^-1 - I| entre as rodadas medidas)
+Semente    : 0
+
+Maquina    : Brunno
+CPU        : 11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz (16 nucleos logicos)
+GPU        : NVIDIA GeForce RTX 3050 Laptop GPU
+Kernel     : Linux 6.18.58.1-microsoft-standard-WSL2
+Governor   : desconhecido
+Nucleo     : nao fixado
+Carga      : 0.91 0.38 0.15 (antes)  0.96 0.46 0.18 (depois)  [media de 1, 5 e 15 min]
+Compilacao : /usr/bin/nvcc -O2 -gencode arch=compute_37,code=sm_37 -gencode arch=compute_50,code=sm_50 -gencode arch=compute_60,code=sm_60 -gencode arch=compute_70,code=sm_70 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_86,code=sm_86 -gencode arch=compute_86,code=compute_86  -Wno-deprecated-gpu-targets -Xcompiler -Wall,-Wextra -I../cholesky_sequencial
+Compilador : Cuda compilation tools, release 11.5, V11.5.119
+
+Tempo = tempo_s do programa: inversao do lote inteiro (na GPU, inclui as
+copias de ida e volta); leitura e verificacao ficam de fora.
+Metrica principal: mediana.
+
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|        Rodada | Tempo (s) | Por matriz (us) | tempo_h2d_s | tempo_kernel_s | tempo_d2h_s |   erro_max |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|             1 |  1.436828 |         143.683 |    0.054841 |       1.328772 |    0.053215 | 3.5528e-15 |
+|             2 |  1.440499 |         144.050 |    0.054232 |       1.329422 |    0.056846 | 3.5528e-15 |
+|             3 |  1.436423 |         143.642 |    0.054435 |       1.328945 |    0.053043 | 3.5528e-15 |
+|             4 |  1.431319 |         143.132 |    0.052904 |       1.328198 |    0.050217 | 3.5528e-15 |
+|             5 |  1.435429 |         143.543 |    0.055464 |       1.328956 |    0.051010 | 3.5528e-15 |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+|         Media |  1.436100 |         143.610 |    0.054375 |       1.328859 |    0.052866 |            |
+|       Mediana |  1.436423 |         143.642 |    0.054435 |       1.328945 |    0.053043 |            |
+|        Minimo |  1.431319 |         143.132 |    0.052904 |       1.328198 |    0.050217 |            |
+|        Maximo |  1.440499 |         144.050 |    0.055464 |       1.329422 |    0.056846 |            |
+| Desvio padrao |  0.003290 |           0.329 |    0.000947 |       0.000441 |    0.002572 |            |
++---------------+-----------+-----------------+-------------+----------------+-------------+------------+
+
